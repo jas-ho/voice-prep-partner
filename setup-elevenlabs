@@ -1,0 +1,33 @@
+#!/bin/bash
+# Run from a local terminal so 1Password can use desktop integration.
+set -euo pipefail
+if [[ $# != 1 || $1 != op://* || $1 == *$'\n'* || $1 == *$'\r'* ]]; then
+    printf 'Usage: %s "op://VAULT/ITEM/FIELD"\nSupply a secret reference, never an API key.\n' "$0" >&2
+    exit 1
+fi
+secret_reference=$1
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+for dependency in op uv play jq; do
+    command -v "$dependency" >/dev/null || { printf 'Missing command: %s\n' "$dependency" >&2; exit 1; }
+done
+credential_dir="$HOME/.config/voice-prep-partner"
+credential_file="$credential_dir/elevenlabs.env"
+if [[ -e $credential_file || -L $credential_file ]]; then
+    printf 'Configuration already exists; leaving it unchanged. Use the sample commands in README.md.\n' >&2
+    exit 1
+fi
+op signin
+umask 077
+mkdir -p "$credential_dir"
+# Exclusive creation; contains a reference, never the resolved API key.
+(
+    set -o noclobber
+    printf '%s\n' "ELEVENLABS_API_KEY=$secret_reference" \
+        'ELEVENLABS_VOICE_DE=IKne3meq5aSn9XLyUdCD' \
+        'ELEVENLABS_VOICE_EN=IKne3meq5aSn9XLyUdCD' > "$credential_file"
+)
+printf 'Saved mode-600 configuration. Playing two short samples using ElevenLabs credits.\n'
+printf 'English: premade Charlie\n'
+printf '%s\n' '{"hook_event_name":"Stop","last_assistant_message":"Hello. This is a short voice test. What is your main message?"}' | "$repo_dir/speak-reply" elevenlabs:en
+printf 'German: premade Charlie\n'
+printf '%s\n' '{"hook_event_name":"Stop","last_assistant_message":"Guten Tag. Dies ist ein kurzer Stimmtest. Was ist Ihre wichtigste Botschaft?"}' | "$repo_dir/speak-reply" elevenlabs:de

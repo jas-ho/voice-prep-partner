@@ -1,0 +1,21 @@
+#!/bin/bash
+# Temporary voice overrides; leaves the saved configuration untouched.
+set -euo pipefail
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+credential_file="$HOME/.config/voice-prep-partner/elevenlabs.env"
+if [[ ! -f $credential_file || -L $credential_file ]] || [[ $(stat -f '%Lp' "$credential_file") != 600 ]]; then
+    printf 'A regular mode-600 ElevenLabs env file is required; see README.md.\n' >&2
+    exit 1
+fi
+for language in en de; do
+    if [[ $language == en ]]; then
+        sample='Hello. What is the main point you want your audience to remember?'
+        printf 'Premade Charlie: English\n'
+    else
+        sample='Guten Tag. Was ist die wichtigste Botschaft, die Ihr Publikum mitnehmen soll?'
+        printf 'Premade Charlie: German\n'
+    fi
+    printf '%s\n' "$sample" | op run --env-file="$credential_file" -- \
+        env ELEVENLABS_VOICE_EN=IKne3meq5aSn9XLyUdCD ELEVENLABS_VOICE_DE=IKne3meq5aSn9XLyUdCD \
+        uv run --quiet "$repo_dir/elevenlabs-speech.py" --language "$language"
+done

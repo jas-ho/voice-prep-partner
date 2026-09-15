@@ -1,0 +1,58 @@
+#!/bin/bash
+# Launch an isolated spoken drill; no persistent Claude settings are changed.
+set -euo pipefail
+
+usage() {
+    printf 'Usage: %s PREP_FOLDER [de|en] [mac|elevenlabs]\n' "$0"
+    printf 'Run in a local terminal. ElevenLabs requires the external 1Password env file.\n'
+}
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+if [[ $# -lt 1 || $# -gt 3 ]]; then usage >&2; exit 1; fi
+if [[ ! -d $1 ]]; then printf 'Prep folder not found: %s\n' "$1" >&2; exit 1; fi
+case ${2:-de} in
+    de) voice=Anna; language=german ;;
+    en) voice=Daniel; language=english ;;
+    *) printf 'Language must be de or en.\n' >&2; exit 1 ;;
+esac
+for tool in claude jq; do
+    command -v "$tool" >/dev/null || { printf 'Missing command: %s\n' "$tool" >&2; exit 1; }
+done
+case ${3:-mac} in
+    mac)
+        if ! /usr/bin/say -v '?' | awk -v voice="$voice" '$1 == voice {found=1} END {exit !found}'; then
+            printf 'macOS voice is not installed: %s\n' "$voice" >&2; exit 1
+        fi ;;
+    elevenlabs)
+        for tool in op uv play; do
+            command -v "$tool" >/dev/null || { printf 'Missing command: %s\n' "$tool" >&2; exit 1; }
+        done
+        credential_file="$HOME/.config/voice-prep-partner/elevenlabs.env"
+        if [[ ! -f $credential_file || -L $credential_file ]] || [[ $(stat -f '%Lp' "$credential_file") != 600 ]]; then
+            printf 'ElevenLabs requires a regular mode-600 env file; see the repo README.\n' >&2; exit 1
+        fi
+        voice="elevenlabs:${2:-de}" ;;
+    *) printf 'Speech backend must be mac or elevenlabs.\n' >&2; exit 1 ;;
+esac
+if [[ ! -t 0 || ! -t 1 ]]; then
+    printf 'Run this launcher in a local interactive terminal for /voice.\n' >&2
+    exit 1
+fi
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+prep_dir=$(cd -- "$1" && pwd -P)
+settings=$(jq -n --arg language "$language" --arg voice "$voice" \
+    --arg hook "$repo_dir/speak-reply" '{
+    language: $language,
+    voice: {enabled: true, mode: "tap"},
+    autoMemoryEnabled: false,
+    hooks: {Stop: [{hooks: [{type: "command", command: "/bin/bash",
+        args: [$hook, $voice], timeout: 120}]}]}
+}')
+printf 'Practice folder: %s\nVoice: %s. Tap Space to record, tap again to send.\n' "$prep_dir" "$voice" >&2
+printf 'Wait for spoken replies to finish before recording. /exit ends the drill.\n' >&2
+cd -- "$prep_dir"
+exec claude --restricted --strict-mcp-config --no-chrome \
+    --disable-slash-commands --tools Read,Glob,Grep --allowedTools Read,Glob,Grep \
+    --permission-mode dontAsk --settings "$settings" \
+    --append-system-prompt "$(cat "$repo_dir/persona.md")" \
+    --name "Voice prep (${2:-de})" \
+    -- 'Read the prep folder as instructed, then start the drill with one short question.'

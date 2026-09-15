@@ -1,0 +1,8 @@
+tmp/
+__pycache__/
+*.env
+.env*
+.DS_Store
+.venv/
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Claude Stop event on stdin. Never evaluates response text or reads transcripts.
+set -euo pipefail
+case ${1:-} in
+    Anna|Daniel|Samantha|elevenlabs:de|elevenlabs:en) voice=$1 ;;
+    *) printf 'Usage: %s Anna|Daniel|Samantha|elevenlabs:de|elevenlabs:en < stop-event.json\n' "$0" >&2; exit 1 ;;
+esac
+reply=$(jq -r 'if .hook_event_name == "Stop" and (.last_assistant_message | type) == "string"
+    then .last_assistant_message else "" end')
+[[ -n ${reply//[[:space:]]/} ]] || exit 0
+if [[ $voice == elevenlabs:* ]]; then
+    repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    credential_file="$HOME/.config/voice-prep-partner/elevenlabs.env"
+    if [[ ! -f $credential_file || -L $credential_file ]] || [[ $(stat -f '%Lp' "$credential_file") != 600 ]]; then
+        printf 'ElevenLabs requires a regular mode-600 env file outside the repo; see README.\n' >&2
+        exit 1
+    fi
+    # op resolves the key for this speech subprocess only, never the Claude process.
+    printf '%s\n' "$reply" | op run --env-file="$credential_file" -- \
+        uv run --quiet "$repo_dir/elevenlabs-speech.py" --language "${voice#elevenlabs:}"
+    exit 0
+fi
+# stdin keeps model text out of shell code and command-line option parsing.
+printf '%s\n' "$reply" | /usr/bin/say -v "$voice" -r 185
